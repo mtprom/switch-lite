@@ -20,6 +20,7 @@ static NSInteger SLInitialSelection(NSInteger count, BOOL forward) {
     SLCapture *_capture;
     NSMutableArray<SLWindow *> *_all;
     NSArray<SLWindow *> *_filtered;
+    SLWindow *_closingWindow;
     NSString *_query;
     NSInteger _selected;
     BOOL _open;
@@ -204,6 +205,7 @@ static NSString *SLCaptureAskedPath(void) {
     [_panel hide];
     _all = nil;
     _filtered = nil;
+    _closingWindow = nil;
     _query = @"";
     _selected = -1;
     _actionBusy = NO;
@@ -220,8 +222,11 @@ static NSString *SLCaptureAskedPath(void) {
 - (void)commit {
     if (!_open) return;
     SLWindow *window = [self selectedWindow];
+    BOOL focus = window && window != _closingWindow;
     [self endSession];
-    if (window) [self focusLater:window];
+    if (focus) {
+      [self focusLater:window];
+    }
 }
 
 - (void)cancel {
@@ -363,17 +368,29 @@ static NSString *SLCaptureAskedPath(void) {
     return;
   }
     _actionBusy = YES;
+  if (key == 'w') {
+    _closingWindow = window;
+    dispatch_async(dispatch_get_main_queue(), ^{
+      // Releasing Command may dismiss the panel before the close runs.
+      BOOL closed = [SLFocus closeWindow:window];
+      if (self->_closingWindow == window) {
+        self->_closingWindow = nil;
+        self->_actionBusy = NO;
+        if (closed) {
+          [self retireWindow:window];
+        }
+      }
+      if (!closed) {
+        NSBeep();
+      }
+    });
+    return;
+  }
     dispatch_async(dispatch_get_main_queue(), ^{
       if (!self->_open || ![self->_all containsObject:window]) {
         return;
       }
-      if (key == 'w') {
-        if ([SLFocus closeWindow:window]) {
-          [self retireWindow:window];
-        } else {
-          NSBeep();
-        }
-      } else if (key == 'm') {
+      if (key == 'm') {
         [SLFocus minimizeWindow:window];
       } else if (key == 'h') {
         [SLFocus hideApplicationForWindow:window];
