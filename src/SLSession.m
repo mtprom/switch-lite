@@ -21,6 +21,7 @@ static NSInteger SLInitialSelection(NSInteger count, BOOL forward) {
     NSMutableArray<SLWindow *> *_all;
     NSArray<SLWindow *> *_filtered;
     SLWindow *_closingWindow;
+    NSMutableDictionary<NSNumber *, NSNumber *> *_dismissedWindows;
     NSString *_query;
     NSInteger _selected;
     BOOL _open;
@@ -36,6 +37,7 @@ static NSInteger SLInitialSelection(NSInteger count, BOOL forward) {
         _icons = [SLIconCache new];
         _panel = [[SLPanel alloc] initWithIconCache:_icons];
         _capture = [SLCapture new];
+        _dismissedWindows = [NSMutableDictionary dictionary];
         _query = @"";
         _selected = -1;
     }
@@ -48,6 +50,13 @@ static NSInteger SLInitialSelection(NSInteger count, BOOL forward) {
 
 - (BOOL)switcherQueryIsEmpty {
     return _query.length == 0;
+}
+
+- (void)refreshFrontWindow {
+  CGWindowID front = [_mru refreshFrontWindow];
+  if (front != 0) {
+    [_dismissedWindows removeObjectForKey:@(front)];
+  }
 }
 
 - (NSArray<SLWindow *> *)sortedWindows:(NSArray<SLWindow *> *)windows {
@@ -130,8 +139,20 @@ static NSInteger SLInitialSelection(NSInteger count, BOOL forward) {
     _opening = YES;
     // Ask before the panel exists so the system dialog is not swallowed by the click handler.
     BOOL captureAllowed = [self requestCaptureAccessOnce];
-    [_mru refreshFrontWindow];
-    NSArray<SLWindow *> *windows = [self sortedWindows:SLCollectWindows()];
+    [self refreshFrontWindow];
+  NSMutableDictionary<NSNumber *, NSNumber *> *dismissed = [NSMutableDictionary dictionary];
+  NSMutableArray<SLWindow *> *available = [NSMutableArray array];
+  for (SLWindow *window in SLCollectWindows()) {
+    NSNumber *identifier = @(window.windowID);
+    NSNumber *pid = @(window.pid);
+    if (!window.onScreen && [_dismissedWindows[identifier] isEqualToNumber:pid]) {
+      dismissed[identifier] = pid;
+    } else {
+      [available addObject:window];
+    }
+  }
+  _dismissedWindows = dismissed;
+    NSArray<SLWindow *> *windows = [self sortedWindows:available];
     if (frontApp) windows = [self windowsForFrontApplication:windows];
     if (windows.count == 0) {
         _opening = NO;
@@ -372,17 +393,21 @@ static NSString *SLCaptureAskedPath(void) {
     _closingWindow = window;
     dispatch_async(dispatch_get_main_queue(), ^{
       // Releasing Command may dismiss the panel before the close runs.
-      BOOL closed = [SLFocus closeWindow:window];
-      if (self->_closingWindow == window) {
-        self->_closingWindow = nil;
-        self->_actionBusy = NO;
+      [SLFocus closeWindow:window completion:^(BOOL closed) {
         if (closed) {
-          [self retireWindow:window];
+          self->_dismissedWindows[@(window.windowID)] = @(window.pid);
         }
-      }
-      if (!closed) {
-        NSBeep();
-      }
+        if (self->_closingWindow == window) {
+          self->_closingWindow = nil;
+          self->_actionBusy = NO;
+          if (closed) {
+            [self retireWindow:window];
+          }
+        }
+        if (!closed) {
+          NSBeep();
+        }
+      }];
     });
     return;
   }

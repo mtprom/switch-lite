@@ -4,5 +4,6 @@
 
 @interface SLSession : NSObject <SLSwitchInput>
 - (instancetype)initWithMRU:(SLMRU *)mru;
+- (void)refreshFrontWindow;
 - (void)cancel;
 @end

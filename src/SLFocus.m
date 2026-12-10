@@ -121,14 +121,40 @@ static AXUIElementRef SLCopyAXWindow(SLWindow *window) {
     return best;
 }
 
-static BOOL SLUnminimize(AXUIElementRef window) {
+static BOOL SLIsMinimized(AXUIElementRef window) {
     CFTypeRef value = NULL;
     if (AXUIElementCopyAttributeValue(window, kAXMinimizedAttribute, &value) != kAXErrorSuccess || !value) return NO;
     BOOL minimized = CFGetTypeID(value) == CFBooleanGetTypeID() && CFBooleanGetValue((CFBooleanRef)value);
     CFRelease(value);
-    if (!minimized) return NO;
-    AXUIElementSetAttributeValue(window, kAXMinimizedAttribute, kCFBooleanFalse);
-    return YES;
+    return minimized;
+}
+
+static BOOL SLUnminimize(AXUIElementRef window) {
+  if (!SLIsMinimized(window)) {
+    return NO;
+  }
+  return AXUIElementSetAttributeValue(window, kAXMinimizedAttribute, kCFBooleanFalse) == kAXErrorSuccess;
+}
+
+static BOOL SLPressCloseButton(AXUIElementRef window) {
+  CFTypeRef button = NULL;
+  AXError status = AXUIElementCopyAttributeValue(window, kAXCloseButtonAttribute, &button);
+  if (status != kAXErrorSuccess || !button) {
+    return NO;
+  }
+  BOOL pressed = AXUIElementPerformAction((AXUIElementRef)button, kAXPressAction) == kAXErrorSuccess;
+  CFRelease(button);
+  return pressed;
+}
+
+static BOOL SLIsOnScreen(CGWindowID windowID) {
+  NSArray *windows = CFBridgingRelease(CGWindowListCopyWindowInfo(kCGWindowListOptionIncludingWindow, windowID));
+  for (NSDictionary *info in windows) {
+    if ([info[(id)kCGWindowNumber] unsignedIntValue] == windowID) {
+      return [info[(id)kCGWindowIsOnscreen] boolValue];
+    }
+  }
+  return NO;
 }
 
 static void SLRaise(AXUIElementRef window) {
@@ -187,18 +213,57 @@ static BOOL SLOwnProcess(SLWindow *window) {
     CFRelease(axWindow);
 }
 
-+ (BOOL)closeWindow:(SLWindow *)window {
-    if (SLOwnProcess(window)) return NO;
-    AXUIElementRef axWindow = SLCopyAXWindow(window);
-    if (!axWindow) return NO;
-    BOOL ok = NO;
-    CFTypeRef button = NULL;
-    if (AXUIElementCopyAttributeValue(axWindow, kAXCloseButtonAttribute, &button) == kAXErrorSuccess && button) {
-        ok = AXUIElementPerformAction((AXUIElementRef)button, kAXPressAction) == kAXErrorSuccess;
-        CFRelease(button);
-    }
++ (void)closeWindow:(SLWindow *)window completion:(void (^)(BOOL closed))completion {
+  if (SLOwnProcess(window)) {
+    completion(NO);
+    return;
+  }
+  AXUIElementRef axWindow = SLCopyAXWindow(window);
+  if (!axWindow) {
+    completion(NO);
+    return;
+  }
+
+  BOOL minimized = SLIsMinimized(axWindow);
+  BOOL pressed = SLPressCloseButton(axWindow);
+  if (!minimized) {
     CFRelease(axWindow);
-    return ok;
+    completion(pressed);
+    return;
+  }
+
+  // A close press can be accepted while the window remains in the Dock.
+  id element = CFBridgingRelease(axWindow);
+  CGWindowID windowID = window.windowID;
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 250 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+    AXUIElementRef original = (__bridge AXUIElementRef)element;
+    if (!SLIsMinimized(original)) {
+      completion(!SLIsOnScreen(windowID));
+      return;
+    }
+    NSRunningApplication *app = [NSRunningApplication runningApplicationWithProcessIdentifier:window.pid];
+    if (app.hidden) {
+      // A background app can hide its window and keep its minimized entry alive.
+      completion(YES);
+      return;
+    }
+    if (!SLUnminimize(original)) {
+      completion(NO);
+      return;
+    }
+    // Give the Dock animation time to settle before pressing the restored button.
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 500 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+      id restored = CFBridgingRelease(SLCopyAXWindow(window));
+      if (restored) {
+        SLPressCloseButton((__bridge AXUIElementRef)restored);
+      }
+      dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 500 * NSEC_PER_MSEC), dispatch_get_main_queue(), ^{
+        AXUIElementRef current = (__bridge AXUIElementRef)restored;
+        BOOL inDock = current && SLIsMinimized(current);
+        completion(!inDock && !SLIsOnScreen(windowID));
+      });
+    });
+  });
 }
 
 + (BOOL)minimizeWindow:(SLWindow *)window {

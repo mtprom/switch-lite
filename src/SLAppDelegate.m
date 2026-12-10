@@ -57,7 +57,7 @@
     (void)timer;
     @autoreleasepool {
         // Ids only. Skip the poll while a session is showing so capture has the window server.
-        if (![_session switcherIsOpen]) [_mru refreshFrontWindow];
+        if (![_session switcherIsOpen]) [_session refreshFrontWindow];
         _ticks += 1;
         if (_ticks % 4 == 0) {
             [_tap ensureEnabled];

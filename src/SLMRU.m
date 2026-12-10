@@ -27,9 +27,11 @@ static const NSUInteger SLMRUCap = 256;
     }
 }
 
-- (void)refreshFrontWindow {
-    if (CFAbsoluteTimeGetCurrent() < _suppressUntil) return;
-    [self insert:SLFrontmostWindowID()];
+- (CGWindowID)refreshFrontWindow {
+    if (CFAbsoluteTimeGetCurrent() < _suppressUntil) return 0;
+  CGWindowID windowID = SLFrontmostWindowID();
+  [self insert:windowID];
+  return windowID;
 }
 
 - (void)rememberFocusedWindow:(CGWindowID)windowID {
