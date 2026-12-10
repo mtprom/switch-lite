@@ -70,15 +70,6 @@ static NSRunningApplication *SLRegularHost(NSString *owner, NSRunningApplication
     return nil;
 }
 
-// CGWindow bounds use a top-left origin. Accessibility frames use Cocoa's bottom-left origin.
-static CGRect SLCocoaBounds(CGRect quartz) {
-    NSScreen *menuBarScreen = [NSScreen screens].firstObject;
-    if (!menuBarScreen) return quartz;
-    CGRect cocoa = quartz;
-    cocoa.origin.y = NSHeight(menuBarScreen.frame) - quartz.origin.y - quartz.size.height;
-    return cocoa;
-}
-
 static BOOL SLReadWindow(NSDictionary *info, CGRect *boundsOut, BOOL *onScreenOut) {
     NSNumber *layer = info[(id)kCGWindowLayer];
     if (!layer || layer.integerValue != 0) return NO;
@@ -95,7 +86,7 @@ static BOOL SLReadWindow(NSDictionary *info, CGRect *boundsOut, BOOL *onScreenOu
     if (!isfinite(quartz.size.width) || !isfinite(quartz.size.height)) return NO;
     if (quartz.size.width < SLMinimumWindowEdge || quartz.size.height < SLMinimumWindowEdge) return NO;
 
-    if (boundsOut) *boundsOut = SLCocoaBounds(quartz);
+    if (boundsOut) *boundsOut = quartz;
     if (onScreenOut) *onScreenOut = [info[(id)kCGWindowIsOnscreen] boolValue];
     return YES;
 }
@@ -136,7 +127,7 @@ static SLWindow *SLWindowFromInfo(NSDictionary *info, NSInteger zOrder, NSMutabl
     return window;
 }
 
-static CGWindowID SLAXWindowID(AXUIElementRef element) {
+CGWindowID SLAXWindowID(AXUIElementRef element) {
     static AXError (*getWindow)(AXUIElementRef, CGWindowID *) = NULL;
     static dispatch_once_t once;
     dispatch_once(&once, ^{

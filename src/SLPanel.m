@@ -12,6 +12,7 @@ static const CGFloat SLThumbW = 200;
 static const CGFloat SLThumbH = 124;
 static const CGFloat SLCellPadX = 8;
 static const CGFloat SLCellPadTop = 8;
+static const CGFloat SLCloseSize = 24;
 static const CGFloat SLTitleH = 16;
 static const CGFloat SLAppH = 14;
 static const CGFloat SLCellW = 216;
@@ -84,10 +85,8 @@ static void SLDrawImage(CGImageRef image, NSRect dest) {
     CGContextRef context = [[NSGraphicsContext currentContext] CGContext];
     if (!context) return;
     CGContextSaveGState(context);
-    CGContextTranslateCTM(context, dest.origin.x, dest.origin.y + dest.size.height);
-    CGContextScaleCTM(context, 1, -1);
     CGContextSetInterpolationQuality(context, kCGInterpolationMedium);
-    CGContextDrawImage(context, CGRectMake(0, 0, dest.size.width, dest.size.height), image);
+    CGContextDrawImage(context, NSRectToCGRect(dest), image);
     CGContextRestoreGState(context);
 }
 
@@ -153,7 +152,8 @@ static NSScreen *SLScreenUnderMouse(void) {
 @property (nonatomic) NSInteger columns;
 @property (nonatomic, weak) SLIconCache *iconCache;
 - (NSRect)rectForIndex:(NSInteger)index;
-- (NSInteger)indexAtPoint:(NSPoint)point;
+- (NSRect)closeRectForCell:(NSRect)cell;
+- (NSInteger)indexAtPoint:(NSPoint)point close:(BOOL *)close;
 @end
 
 @implementation SLGridView
@@ -165,10 +165,22 @@ static NSScreen *SLScreenUnderMouse(void) {
     return SLCellRect(index, cols, NSHeight(self.bounds));
 }
 
-- (NSInteger)indexAtPoint:(NSPoint)point {
+- (NSRect)closeRectForCell:(NSRect)cell {
+  return NSMakeRect(NSMaxX(cell) - SLCellPadX - SLCloseSize,
+                    NSMaxY(cell) - SLCellPadTop - SLCloseSize,
+                    SLCloseSize, SLCloseSize);
+}
+
+- (NSInteger)indexAtPoint:(NSPoint)point close:(BOOL *)close {
     NSInteger count = (NSInteger)self.windows.count;
     for (NSInteger i = 0; i < count; i++) {
-        if (NSPointInRect(point, [self rectForIndex:i])) return i;
+      NSRect cell = [self rectForIndex:i];
+      if (NSPointInRect(point, cell)) {
+        if (close) {
+          *close = NSPointInRect(point, [self closeRectForCell:cell]);
+        }
+        return i;
+      }
     }
     return NSNotFound;
 }
@@ -250,6 +262,21 @@ static NSScreen *SLScreenUnderMouse(void) {
             ringPath.lineWidth = 1;
         }
         [ringPath stroke];
+
+        NSRect close = [self closeRectForCell:cell];
+        [[NSColor systemRedColor] setFill];
+        [[NSBezierPath bezierPathWithOvalInRect:NSInsetRect(close, 3, 3)] fill];
+        CGFloat x = NSMidX(close);
+        CGFloat y = NSMidY(close);
+        NSBezierPath *cross = [NSBezierPath bezierPath];
+        [cross moveToPoint:NSMakePoint(x - 3, y - 3)];
+        [cross lineToPoint:NSMakePoint(x + 3, y + 3)];
+        [cross moveToPoint:NSMakePoint(x - 3, y + 3)];
+        [cross lineToPoint:NSMakePoint(x + 3, y - 3)];
+        cross.lineWidth = 1.5;
+        cross.lineCapStyle = NSLineCapStyleRound;
+        [[NSColor whiteColor] setStroke];
+        [cross stroke];
         index += 1;
     }
 }
@@ -473,12 +500,12 @@ static NSScreen *SLScreenUnderMouse(void) {
     _grid.iconCache = _icons;
     _grid.windows = _windows;
     _grid.selectedIndex = _selected;
+    [_grid setNeedsDisplay:YES];
     _queryView.text = _query.length ? [NSString stringWithFormat:@"Search: %@", _query] : @"";
     [_queryView setNeedsDisplay:YES];
 
     if (relayout) [self layoutContents];
     else {
-        [_grid setNeedsDisplay:YES];
         [self scrollSelectionIntoView];
     }
     if (!_visible) {
@@ -497,8 +524,11 @@ static NSScreen *SLScreenUnderMouse(void) {
     [_grid displayIfNeeded];
 }
 
-- (NSInteger)cellIndexAtScreenPoint:(NSPoint)point outside:(BOOL *)outside {
+- (NSInteger)cellIndexAtScreenPoint:(NSPoint)point outside:(BOOL *)outside close:(BOOL *)close {
     if (outside) *outside = NO;
+  if (close) {
+    *close = NO;
+  }
     if (!_visible || !_window) {
         if (outside) *outside = YES;
         return NSNotFound;
@@ -510,7 +540,10 @@ static NSScreen *SLScreenUnderMouse(void) {
     if (!_grid) return NSNotFound;
     NSPoint windowPoint = [_window convertRectFromScreen:NSMakeRect(point.x, point.y, 0, 0)].origin;
     NSPoint gridPoint = [_grid convertPoint:windowPoint fromView:nil];
-    return [_grid indexAtPoint:gridPoint];
+  if (!NSPointInRect(gridPoint, _grid.visibleRect)) {
+    return NSNotFound;
+  }
+  return [_grid indexAtPoint:gridPoint close:close];
 }
 
 - (BOOL)scrollBy:(CGFloat)deltaY atScreenPoint:(NSPoint)point {

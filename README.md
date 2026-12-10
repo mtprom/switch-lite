@@ -41,6 +41,7 @@ Shortcuts are fixed.
 | Letters and numbers | Filter the grid. Backspace edits the text. |
 | W, M, H, Q | While the panel is open and the search text is empty: W closes the selected window, M minimizes it, H hides its app, Q quits that app. |
 | Click a cell | Focus that window immediately. |
+| Click the red × on a cell | Close that window and keep the switcher open while there are matching windows. |
 | Click outside the panel | Cancel. |
 | Option-Shift-Q | Quit Switch Lite. This works only while the panel is closed. |
 
@@ -54,7 +55,7 @@ If you dismiss the prompt, turn it on in System Settings → Privacy & Security 
 
 ## Screen Recording
 
-Screen Recording is requested the first time you press Command-Tab (`CGRequestScreenCaptureAccess`), not at launch. macOS may show that dialog before the grid. Allow it if you want window thumbnails. After access is decided, the panel shows immediately with app icons and fills in thumbnails as they are captured.
+Screen Recording is requested the first time you press Command-Tab (`CGRequestScreenCaptureAccess`), not at launch. macOS may show that dialog before the grid. Allow it if you want window thumbnails. The panel starts with app icons and fills in previews for visible and minimized windows as macOS supplies them.
 
 If you deny it, or the prompt is still unanswered, each cell shows that app’s icon and the owner name. You can turn Screen Recording on later in System Settings → Privacy & Security → Screen Recording, then open the switcher again.
 

@@ -1,6 +1,7 @@
 #import "SLCapture.h"
 #import "SLWindow.h"
 
+#include <dlfcn.h>
 #include <math.h>
 #include <stdbool.h>
 #include <stdlib.h>
@@ -60,15 +61,42 @@ static CGImageRef SLCreateSmallBitmap(CGImageRef source) {
         return NULL;
     }
     CGImageRef image = CGImageCreate(destW, destH, 8, 32, bytesPerRow, space,
-                                     kCGImageAlphaPremultipliedLast,
+                                     (CGBitmapInfo)kCGImageAlphaPremultipliedLast,
                                      provider, NULL, true, kCGRenderingIntentDefault);
     CGDataProviderRelease(provider);
     CGColorSpaceRelease(space);
     return image;
 }
 
-static CGImageRef SLCreateNominalThumbnail(CGWindowID windowID) {
+static CGImageRef SLCreateNominalThumbnail(CGWindowID windowID, BOOL onScreen) {
     CGImageRef full = NULL;
+  if (!onScreen) {
+    // The public window-list snapshot can return no pixels after minimization.
+    static uint32_t (*connection)(void) = NULL;
+    static CFArrayRef (*capture)(uint32_t, CGWindowID *, uint32_t, uint32_t) = NULL;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+      void *sky = dlopen("/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight", RTLD_LAZY);
+      if (sky) {
+        connection = dlsym(sky, "CGSMainConnectionID");
+        capture = dlsym(sky, "CGSHWCaptureWindowList");
+      }
+    });
+    if (connection && capture) {
+      const uint32_t nominalResolution = 0x0200;
+      CFArrayRef images = capture(connection(), &windowID, 1, nominalResolution);
+      if (images) {
+        if (CFArrayGetCount(images) > 0) {
+          CFTypeRef image = CFArrayGetValueAtIndex(images, 0);
+          if (CFGetTypeID(image) == CGImageGetTypeID()) {
+            full = CGImageRetain((CGImageRef)image);
+          }
+        }
+        CFRelease(images);
+      }
+    }
+  }
+  if (!full) {
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
     full = CGWindowListCreateImage(CGRectNull,
@@ -76,8 +104,12 @@ static CGImageRef SLCreateNominalThumbnail(CGWindowID windowID) {
                                    windowID,
                                    kCGWindowImageNominalResolution | kCGWindowImageBoundsIgnoreFraming);
 #pragma clang diagnostic pop
+  }
     if (!full) return NULL;
-    CGImageRef small = SLCreateSmallBitmap(full);
+  CGImageRef small = NULL;
+  if (CGImageGetWidth(full) > 1 && CGImageGetHeight(full) > 1) {
+    small = SLCreateSmallBitmap(full);
+  }
     CGImageRelease(full);
     return small;
 }
@@ -112,7 +144,7 @@ static CGImageRef SLCreateNominalThumbnail(CGWindowID windowID) {
     BOOL pending = NO;
     for (SLWindow *window in _windows) {
         window.thumbnail = nil;
-        window.captureFinished = !window.onScreen || window.windowID == 0 || window.retired;
+        window.captureFinished = window.windowID == 0 || window.retired;
         if (!window.captureFinished) pending = YES;
     }
     if (pending) [self captureNext:generation];
@@ -129,11 +161,11 @@ static CGImageRef SLCreateNominalThumbnail(CGWindowID windowID) {
     if (generation != _generation) return;
 
     SLWindow *next = nil;
-    if (_preferred && !_preferred.captureFinished && !_preferred.retired && _preferred.onScreen) {
+    if (_preferred && !_preferred.captureFinished && !_preferred.retired) {
         next = _preferred;
     } else {
         for (SLWindow *window in _windows) {
-            if (window.captureFinished || window.retired || !window.onScreen || window.windowID == 0) continue;
+            if (window.captureFinished || window.retired || window.windowID == 0) continue;
             next = window;
             break;
         }
@@ -141,23 +173,26 @@ static CGImageRef SLCreateNominalThumbnail(CGWindowID windowID) {
     if (!next) return;
 
     CGWindowID windowID = next.windowID;
+  BOOL onScreen = next.onScreen;
     __weak SLCapture *weakSelf = self;
     dispatch_async(_queue, ^{
         @autoreleasepool {
             // Full frame is released inside SLCreateNominalThumbnail before we hop back.
-            CGImageRef small = SLCreateNominalThumbnail(windowID);
+            CGImageRef small = SLCreateNominalThumbnail(windowID, onScreen);
             dispatch_async(dispatch_get_main_queue(), ^{
                 SLCapture *self_ = weakSelf;
-                if (!self_ || generation != self_->_generation || next.retired) {
+                if (!self_ || generation != self_->_generation) {
                     if (small) CGImageRelease(small);
                     return;
                 }
                 if (small) {
+                  if (!next.retired) {
                     next.thumbnail = [SLOwnedImage imageWithCGImage:small];
+                  }
                     CGImageRelease(small);
                 }
                 next.captureFinished = YES;
-                if (self_->_onUpdate) self_->_onUpdate(next);
+                if (!next.retired && self_->_onUpdate) self_->_onUpdate(next);
                 [self_ captureNext:generation];
             });
         }

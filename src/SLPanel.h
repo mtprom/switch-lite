@@ -10,7 +10,7 @@
 - (void)noteThumbnailForWindow:(SLWindow *)window;
 - (void)hide;
 - (NSInteger)columnCount;
-- (NSInteger)cellIndexAtScreenPoint:(NSPoint)point outside:(BOOL *)outside;
+- (NSInteger)cellIndexAtScreenPoint:(NSPoint)point outside:(BOOL *)outside close:(BOOL *)close;
 - (BOOL)scrollBy:(CGFloat)deltaY atScreenPoint:(NSPoint)point;
 @property (nonatomic, readonly, getter=isVisible) BOOL visible;
 @end

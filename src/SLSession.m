@@ -289,15 +289,20 @@ static NSString *SLCaptureAskedPath(void) {
 - (void)clickAtScreenPoint:(NSPoint)point {
     if (!_open) return;
     BOOL outside = NO;
-    NSInteger index = [_panel cellIndexAtScreenPoint:point outside:&outside];
+  BOOL close = NO;
+  NSInteger index = [_panel cellIndexAtScreenPoint:point outside:&outside close:&close];
     if (outside) {
         [self cancel];
         return;
     }
     if (index == NSNotFound || index < 0 || index >= (NSInteger)_filtered.count) return;
     SLWindow *window = _filtered[index];
+  if (close) {
+    [self applyShortcut:'w' toWindow:window];
+  } else {
     [self endSession];
     [self focusLater:window];
+  }
 }
 
 - (BOOL)handleScroll:(CGFloat)deltaY atScreenPoint:(NSPoint)point {
@@ -307,6 +312,7 @@ static NSString *SLCaptureAskedPath(void) {
 
 - (void)retireWindow:(SLWindow *)window {
     NSInteger previous = _selected;
+  SLWindow *selected = [self selectedWindow];
     window.retired = YES;
     window.captureFinished = YES;
     window.thumbnail = nil;
@@ -317,6 +323,12 @@ static NSString *SLCaptureAskedPath(void) {
         return;
     }
     _selected = previous;
+  if (selected && selected != window) {
+    NSUInteger index = [_filtered indexOfObjectIdenticalTo:selected];
+    if (index != NSNotFound) {
+      _selected = (NSInteger)index;
+    }
+  }
     if (_selected >= (NSInteger)_filtered.count) _selected = (NSInteger)_filtered.count - 1;
     if (_selected < 0) _selected = 0;
     [self refreshPanel];
@@ -347,30 +359,38 @@ static NSString *SLCaptureAskedPath(void) {
 }
 
 - (void)applyShortcut:(unichar)key toWindow:(SLWindow *)window {
-    if (key == 'w') {
-        if ([SLFocus closeWindow:window]) [self retireWindow:window];
-    } else if (key == 'm') {
+  if (!_open || _actionBusy || !window) {
+    return;
+  }
+    _actionBusy = YES;
+    dispatch_async(dispatch_get_main_queue(), ^{
+      if (!self->_open || ![self->_all containsObject:window]) {
+        return;
+      }
+      if (key == 'w') {
+        if ([SLFocus closeWindow:window]) {
+          [self retireWindow:window];
+        } else {
+          NSBeep();
+        }
+      } else if (key == 'm') {
         [SLFocus minimizeWindow:window];
-    } else if (key == 'h') {
+      } else if (key == 'h') {
         [SLFocus hideApplicationForWindow:window];
-    } else if (key == 'q') {
-        if ([SLFocus quitApplicationForWindow:window]) [self retirePID:window.pid];
-    }
+      } else if (key == 'q') {
+        if ([SLFocus quitApplicationForWindow:window]) {
+          [self retirePID:window.pid];
+        }
+      }
+      self->_actionBusy = NO;
+    });
 }
 
 - (void)performShortcut:(unichar)key {
-    if (!_open || _query.length > 0 || _actionBusy) return;
-    SLWindow *window = [self selectedWindow];
-    if (!window) return;
-    _actionBusy = YES;
-    dispatch_async(dispatch_get_main_queue(), ^{
-        if (!self->_open) {
-            self->_actionBusy = NO;
-            return;
-        }
-        [self applyShortcut:key toWindow:window];
-        self->_actionBusy = NO;
-    });
+  if (_query.length > 0) {
+    return;
+  }
+  [self applyShortcut:key toWindow:[self selectedWindow]];
 }
 
 @end

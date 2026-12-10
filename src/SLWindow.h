@@ -1,4 +1,5 @@
 #import <Cocoa/Cocoa.h>
+#import <ApplicationServices/ApplicationServices.h>
 #import "SLImage.h"
 
 // One on-screen or off-screen window. Thumbnails are attached only while the
@@ -26,3 +27,4 @@
 // Each CGWindowID appears once. No images are read here.
 NSArray<SLWindow *> *SLCollectWindows(void);
 CGWindowID SLFrontmostWindowID(void);
+CGWindowID SLAXWindowID(AXUIElementRef element);

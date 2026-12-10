@@ -79,6 +79,14 @@ static AXUIElementRef SLCopyAXWindow(SLWindow *window) {
     for (id item in (NSArray *)bridged) {
         AXUIElementRef candidate = (__bridge AXUIElementRef)item;
         AXUIElementSetMessagingTimeout(candidate, 0.2);
+        CGWindowID candidateID = SLAXWindowID(candidate);
+        if (candidateID != 0) {
+          if (candidateID == window.windowID) {
+            best = candidate;
+            break;
+          }
+          continue;
+        }
         NSString *title = SLAXString(candidate, kAXTitleAttribute);
         CGPoint position = CGPointZero;
         CGSize size = CGSizeZero;
